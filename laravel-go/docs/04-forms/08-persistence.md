@@ -6,7 +6,7 @@ title: Persistence
 
 Use `Form.Persistence()` to load and save a native Laravel model and its mapped, owned relationships. Without `RecordUsing()`, the form creates its own root record; with it, the form updates the resolved record. Each form owns an independent root, even when sibling forms use the same model type. Submitting one never saves the others.
 
-Use native Laravel Go models and a configured database connection. Data-only forms and passive [model binding](model-binding) need no database. Persistence replaces the form's `Binding()`, `FillUsing()` and `Submit()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
+Use native Laravel Go models and a configured database connection. Data-only forms and passive [model binding](model-binding) need no database. Persistence replaces the form's `Binding()`, `FillUsing()` and `SubmitUsing()` settings; combining them is a configuration error. Those APIs remain available for manual writes and service-backed forms.
 
 For example, using your application's native `Post` model and authorization helper:
 
@@ -21,10 +21,10 @@ filamentlaravel.NewForm("post").
 		AuthorizeUsing(models.AuthorizePost).
 		Attribute("headline", "title").
 		Attribute("body", "body")).
-	Schema(
+	Schema([]filamentlaravel.Component{
 		filamentlaravel.NewTextInput("headline").Required(true),
 		filamentlaravel.NewTextInput("body"),
-	)
+	})
 ```
 
 `models.AuthorizePost` is application code with the signature `func(*filamentlaravel.Context, filamentlaravel.Operation) error`, not a Filament helper. It must check your authenticated user's permissions for each operation described below.

@@ -4,15 +4,15 @@ package pages
 import filamentlaravel "github.com/filamentphp/filament-laravel-go"
 
 func Dashboard() *filamentlaravel.Page {
-	return filamentlaravel.NewPage("dashboard").Title("Dashboard").Schema(
+	return filamentlaravel.NewPage("dashboard").Title("Dashboard").Schema([]filamentlaravel.Component{
 		filamentlaravel.NewSection("Welcome").
 			Description("This page is a schema the Laravel Go backend sends.").
-			Schema(filamentlaravel.NewText("Add pages to a panel with Pages(), and content to a page with Schema().")),
+			Schema([]filamentlaravel.Component{filamentlaravel.NewText("Add pages to a panel with Pages(), and content to a page with Schema().")}),
 		filamentlaravel.NewSection("Publication status").
 			Description("Text styling follows form values without a server request.").
-			Schema(
+			Schema([]filamentlaravel.Component{
 				filamentlaravel.NewText("Published").Color(filamentlaravel.ColorSuccess).Weight(filamentlaravel.TextWeightMedium).Badge(true),
-				filamentlaravel.NewForm("publication").Schema(
+				filamentlaravel.NewForm("publication").Schema([]filamentlaravel.Component{
 					filamentlaravel.NewSelect("status").Options([]filamentlaravel.SelectOption{
 						filamentlaravel.NewSelectOption("draft", "Draft"),
 						filamentlaravel.NewSelectOption("published", "Published"),
@@ -25,11 +25,11 @@ func Dashboard() *filamentlaravel.Page {
 						Weight(filamentlaravel.When(filamentlaravel.State("status").Eq("published"), filamentlaravel.TextWeightSemibold, filamentlaravel.TextWeightNormal)).
 						Badge(filamentlaravel.State("status").Eq("published")).
 						Hidden(filamentlaravel.State("status").Eq("hidden")),
-				),
-			),
+				}),
+			}),
 		filamentlaravel.NewSection("Text presentation").
 			Description("Semantic colors work for ordinary text and passive badges.").
-			Schema(
+			Schema([]filamentlaravel.Component{
 				filamentlaravel.NewText("Neutral").Badge(true),
 				filamentlaravel.NewText("Primary").Color(filamentlaravel.ColorPrimary).Badge(true),
 				filamentlaravel.NewText("Published").Color(filamentlaravel.ColorSuccess).Badge(true),
@@ -42,6 +42,6 @@ func Dashboard() *filamentlaravel.Page {
 				filamentlaravel.NewText("Large").Size(filamentlaravel.TextSizeLg).Weight(filamentlaravel.TextWeightSemibold),
 				filamentlaravel.NewText("Extra large").Size(filamentlaravel.TextSizeXl).Weight(filamentlaravel.TextWeightBold),
 				filamentlaravel.NewText("Awaiting editorial approval before this article is published to all readers.").Color(filamentlaravel.ColorWarning).Badge(true),
-			),
-	)
+			}),
+	})
 }

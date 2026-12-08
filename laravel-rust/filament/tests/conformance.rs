@@ -4,6 +4,8 @@
 #[path = "conformance/binding.rs"]
 mod binding;
 mod common;
+#[path = "conformance/fill_callbacks.rs"]
+mod fill_callbacks;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 
@@ -39,15 +41,18 @@ fn fixture() -> Panel {
         })
         .schema([
             Component::from(
-                Section::new("Profile").description("Who you are").schema([
-                    Component::from(
-                        TextInput::new("name")
-                            .required(true)
-                            .max_length(10)
-                            .placeholder("Your name"),
-                    ),
-                    TextInput::new("email").email().into(),
-                ]),
+                Section::new("Profile")
+                    .description("Who you are")
+                    .schema(|_| async { Err(laravel::Error::msg("the replaced schema callback ran")) })
+                    .schema([
+                        Component::from(
+                            TextInput::new("name")
+                                .required(true)
+                                .max_length(10)
+                                .placeholder("Your name"),
+                        ),
+                        TextInput::new("email").email().into(),
+                    ]),
             ),
             Select::new("country")
                 .required(true)
@@ -100,7 +105,7 @@ fn fixture() -> Panel {
                 )])
                 .into(),
         ])
-        .submit(move |_, values: Value| {
+        .submit_using(move |_, values: Value| {
             *submitted.lock().expect("lock") = values;
             async { Ok(()) }
         });
@@ -124,6 +129,9 @@ fn fixture() -> Panel {
         binding::page(),
         persistence::page(),
         record_items(),
+        fill_callbacks::page(),
+        fill_callbacks::error_page(),
+        Page::new("lock-resolution").schema([lock_resolution()]),
         Page::new("text-colors").schema([text_colors()]),
     ])
 }
@@ -268,8 +276,102 @@ fn area_forms() -> Vec<Component> {
     forms.extend(security_forms());
     forms.push(teams().into());
     forms.push(addresses().into());
+    forms.push(lifecycle().into());
 
     forms
+}
+
+fn lifecycle() -> Form {
+    Form::new("lifecycle")
+        .fill_using(|_| async { Ok(json!({ "name": "  Harbor  " })) })
+        .schema(
+            [
+                (TextInput::new("name").default("unused"), true),
+                (TextInput::new("fallback").default("  Default  "), true),
+                (
+                    TextInput::new("editable")
+                        .default("  Editable  ")
+                        .after_state_updated(|context| async move {
+                            context.set(
+                                "trace",
+                                format!(
+                                    "old={},value={}",
+                                    context.old().as_str().unwrap_or_default(),
+                                    context.get_string("editable").unwrap_or_default(),
+                                ),
+                            );
+                            Ok(())
+                        }),
+                    false,
+                ),
+                (TextInput::new("trace").default("  Trace  "), false),
+            ]
+            .map(|(field, protected)| {
+                field
+                    .disabled(protected)
+                    .submitted_when_disabled(protected)
+                    .fill_using(|_, value| async move {
+                        Ok(Value::from(format!(
+                            "filled:{}",
+                            value.as_str().unwrap_or_default().trim().to_lowercase()
+                        )))
+                    })
+                    .submit_using(|_, value| async move {
+                        Ok(Value::from(format!("sent:{}", value.as_str().unwrap_or_default())))
+                    })
+            }),
+        )
+        .submit_using(|_, values: Value| async move {
+            Err(InvalidInput::new()
+                .with("name", values["name"].as_str().expect("name"))
+                .with("fallback", values["fallback"].as_str().expect("fallback"))
+                .with("editable", values["editable"].as_str().expect("editable"))
+                .with("trace", values["trace"].as_str().expect("trace"))
+                .into())
+        })
+}
+
+fn lock_resolution() -> Component {
+    recording(
+        "lock_resolution",
+        vec![
+            TextInput::new("status")
+                .default("draft")
+                .disabled(
+                    |context: Context| async move { Ok(context.get_string("status").as_deref() == Some("approved")) },
+                )
+                .after_state_updated(|context: Context| async move {
+                    context.set("status", "approved");
+                    Ok(())
+                })
+                .into(),
+            TextInput::new("secret")
+                .default("visible")
+                .hidden(|context: Context| async move { Ok(context.get_string("secret").as_deref() == Some("hidden")) })
+                .into(),
+            TextInput::new("first")
+                .default("off")
+                .disabled(|context: Context| async move { Ok(context.get_string("second").as_deref() == Some("on")) })
+                .into(),
+            TextInput::new("second")
+                .default("off")
+                .disabled(|context: Context| async move { Ok(context.get_string("first").as_deref() == Some("on")) })
+                .into(),
+            TextInput::new("plan").hidden(true).into(),
+            TextInput::new("nickname")
+                .disabled(|context: Context| async move { Ok(context.get_string("plan").as_deref() != Some("pro")) })
+                .into(),
+            CustomComponent::new("tool", json!({}))
+                .key("approver")
+                .write_method("approve", |context: Context, _: IgnoredAny| async move {
+                    context.set("status", "approved");
+                    Ok(())
+                })
+                .into(),
+        ],
+    )
+    .fill_using(|_| async { Ok(json!({"plan": "pro", "nickname": "old"})) })
+    .into()
 }
 
 /// A form whose submit handler keeps the values it receives, and whose last component, a text
@@ -288,7 +390,7 @@ fn recording(key: &str, mut schema: Vec<Component>) -> Form {
             .into(),
     );
 
-    Form::new(key).schema(schema).submit(move |_, values: Value| {
+    Form::new(key).schema(schema).submit_using(move |_, values: Value| {
         *received.lock().expect("lock") = Some(values);
         async { Ok(()) }
     })
@@ -339,7 +441,7 @@ fn partial() -> Form {
             TextInput::new("city").into(),
             TextInput::new("name").live(true).into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// A section whose fields follow the type.
@@ -354,7 +456,8 @@ fn dynamic() -> Form {
             ),
             Section::new("Details")
                 .key("details")
-                .schema_using(|context: Context| async move {
+                .schema([TextInput::new("duplicate"), TextInput::new("duplicate")])
+                .schema(|context: Context| async move {
                     Ok(if context.get_string("type").as_deref() == Some("company") {
                         vec![
                             Component::from(TextInput::new("company_name").required(true)),
@@ -427,7 +530,7 @@ fn submission() -> Form {
                 .submitted_when_disabled(true)
                 .into(),
             TextInput::new("email")
-                .submitted_state_using(|_, value: Value| async move {
+                .submit_using(|_, value: Value| async move {
                     if let Some(text) = value.as_str() {
                         return Ok(Value::from(text.to_lowercase()));
                     }
@@ -454,7 +557,7 @@ fn limits() -> Form {
                 .schema([Component::from(TextInput::new("text"))])
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// Custom components with a reading method, `peek`, which returns the name, and a writing one,
@@ -483,14 +586,16 @@ fn custom() -> Form {
             tool("locked_tool").disabled(true).into(),
             tool("hidden_tool").hidden(true).into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// A form whose submit handler rejects every name.
 fn rejecting() -> Form {
     Form::new("rejecting")
         .schema([TextInput::new("name")])
-        .submit(|_, _: Value| async { Err::<(), _>(InvalidInput::new().with("name", "The name is taken.").into()) })
+        .submit_using(|_, _: Value| async {
+            Err::<(), _>(InvalidInput::new().with("name", "The name is taken.").into())
+        })
 }
 
 /// A form filled with numbers for selects, and a list for a repeater.
@@ -509,7 +614,7 @@ fn converted() -> Form {
                 .schema([Component::from(TextInput::new("name"))])
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// The values of `strict()`, which need the secret it never submits.
@@ -527,7 +632,7 @@ fn strict() -> Form {
             Component::from(TextInput::new("name")),
             TextInput::new("secret").hidden(true).into(),
         ])
-        .submit(|_, _: Strict| async { Ok(()) })
+        .submit_using(|_, _: Strict| async { Ok(()) })
 }
 
 /// A field without a hook, and disabled fields whose hooks note that they ran.
@@ -618,7 +723,7 @@ fn plans() -> Form {
                 .schema([Component::from(TextInput::new("email"))])
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// Texts that compare an amount with numbers.
@@ -635,7 +740,7 @@ fn amounts() -> Form {
                 .content(when(state("amount").lt(-10000.0), "under", "not under"))
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// The forms whose cases cover the limits and hidden values that keep the server safe.
@@ -675,7 +780,7 @@ fn crowded() -> Form {
     Form::new("crowded")
         .max_items(3)
         .schema([Repeater::new("members").schema([Component::from(TextInput::new("name"))])])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// A repeater whose items' field has a hook, and a text that counts the times it ran.
@@ -699,7 +804,7 @@ fn busy() -> Form {
                 })
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// A field hidden by a fixed value, which an expression that hides a required field reads.
@@ -831,7 +936,7 @@ fn addresses() -> Form {
                 })
                 .into(),
         ])
-        .submit(move |_, values: Addresses| {
+        .submit_using(move |_, values: Addresses| {
             let json = serde_json::to_string(&values).map_err(|error| laravel::Error::msg(error.to_string()));
             let received = Arc::clone(&received);
             async move {
@@ -867,7 +972,7 @@ fn edges() -> Form {
                 .into(),
             TextInput::new("seen").into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// Settings that expressions work out from the form's state, in the browser and on the server.
@@ -934,7 +1039,7 @@ fn expressions() -> Form {
                 .content(when(state("probe").filled(), "filled", "blank"))
                 .into(),
         ])
-        .submit(|_, _: Value| async { Ok(()) })
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// The page whose forms cover combinations of settings, one form for each case file in an area
@@ -949,7 +1054,7 @@ fn combinations() -> Page {
         paths().into(),
         containers().into(),
         defaults().into(),
-        dehydration().into(),
+        nested_submission().into(),
         liveness().into(),
         everything().into(),
         choices().into(),
@@ -960,7 +1065,9 @@ fn combinations() -> Page {
 
 /// A form that accepts every submission.
 fn accepting(key: &str, schema: Vec<Component>) -> Form {
-    Form::new(key).schema(schema).submit(|_, _: Value| async { Ok(()) })
+    Form::new(key)
+        .schema(schema)
+        .submit_using(|_, _: Value| async { Ok(()) })
 }
 
 /// A hook that appends `name` to the form's `log`.
@@ -1250,7 +1357,7 @@ fn shapes() -> Form {
     )
 }
 
-/// `schema_using()` on a section with a state path inside a repeater's items, and on a keyed
+/// `schema()` on a section with a state path inside a repeater's items, and on a keyed
 /// section inside a section with a state path.
 fn branches() -> Form {
     accepting(
@@ -1272,7 +1379,7 @@ fn branches() -> Form {
 
                             Ok(())
                         })
-                        .schema_using(|context: Context| async move {
+                        .schema(|context: Context| async move {
                             Ok(if context.get_string("kind").as_deref() == Some("company") {
                                 vec![Component::from(TextInput::new("company").default("Acme"))]
                             } else {
@@ -1292,7 +1399,7 @@ fn branches() -> Form {
                     Component::from(TextInput::new("mode").live(true)),
                     Section::new("Extra")
                         .key("extra")
-                        .schema_using(|context: Context| async move {
+                        .schema(|context: Context| async move {
                             Ok(if context.get_string("mode").as_deref() == Some("long") {
                                 vec![Component::from(TextInput::new("bio").default("A long bio"))]
                             } else {
@@ -1341,11 +1448,11 @@ fn paths() -> Form {
                 .option_label_using(|_, value: String| async move { Ok(Some(format!("Owner {value}"))) })
                 .into(),
             Section::new("Twins")
-                .schema_using(|context: Context| async move {
+                .schema(|context: Context| async move {
                     Ok(if context.get_string("dup").as_deref() == Some("yes") {
-                        vec![TextInput::new("twin"), TextInput::new("twin")]
+                        vec![TextInput::new("twin").into(), TextInput::new("twin").into()]
                     } else {
-                        vec![TextInput::new("twin")]
+                        vec![TextInput::new("twin").into()]
                     })
                 })
                 .into(),
@@ -1433,16 +1540,16 @@ fn defaults() -> Form {
 }
 
 /// Fields inside a repeater's items that leave or change what they submit.
-fn dehydration() -> Form {
+fn nested_submission() -> Form {
     recording(
-        "dehydration",
+        "nested_submission",
         vec![
             Component::from(TextInput::new("show")),
             Repeater::new("rows")
                 .schema([
                     Component::from(TextInput::new("code")),
                     TextInput::new("name")
-                        .submitted_state_using(|context: Context, value: Value| async move {
+                        .submit_using(|context: Context, value: Value| async move {
                             let code = context.get_string("code").unwrap_or_default();
 
                             Ok(Value::from(format!("{}/{code}", value.as_str().unwrap_or_default())))
@@ -1464,7 +1571,7 @@ fn dehydration() -> Form {
                         .submitted_when_disabled(|context: Context| async move {
                             Ok(context.get_string("code").as_deref() == Some("keep"))
                         })
-                        .submitted_state_using(|_, value: Value| async move {
+                        .submit_using(|_, value: Value| async move {
                             Ok(Value::from(value.as_str().unwrap_or_default().to_uppercase()))
                         })
                         .into(),
@@ -1476,7 +1583,7 @@ fn dehydration() -> Form {
                 .schema([TextInput::new("e")])
                 .into(),
             Repeater::new("tags")
-                .submitted_state_using(|_, value: Value| async move {
+                .submit_using(|_, value: Value| async move {
                     Ok(Value::from(match value {
                         Value::Array(items) => format!("{} items", items.len()),
                         other => format!("not a list: {other}"),
@@ -1656,7 +1763,7 @@ fn choices() -> Form {
 }
 
 /// Custom fields, a custom field with items, and custom components with a key, a state path,
-/// components from `schema_using()`, and hidden by a closure.
+/// components from `schema()`, and hidden by a closure.
 fn customs() -> Form {
     recording(
         "customs",
@@ -1680,7 +1787,7 @@ fn customs() -> Form {
             CustomComponent::new("card", json!({}))
                 .key("card")
                 .state_path("card")
-                .schema_using(|_| async { Ok(vec![TextInput::new("title").default("Untitled")]) })
+                .schema(|_| async { Ok(vec![TextInput::new("title").default("Untitled").into()]) })
                 .into(),
             CustomComponent::new("cloak", json!({}))
                 .key("cloak")

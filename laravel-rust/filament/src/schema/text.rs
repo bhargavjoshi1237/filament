@@ -142,7 +142,7 @@ impl From<Text> for Component {
                 badge: *badge,
             })
         } else {
-            component.props_using(move |context: Context| {
+            component.props(move |context: Context| {
                 let (content, color, size, weight, badge) = (
                     content.clone(),
                     color.clone(),

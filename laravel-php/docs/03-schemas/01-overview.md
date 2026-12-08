@@ -1,0 +1,127 @@
+---
+title: Overview
+---
+
+## Introduction
+
+A schema is the list of components inside a page or another component. Laravel PHP currently provides `Section` and `Text`, and supports custom components through the same base class:
+
+```php
+use Filament\Laravel\Schema\Section;
+use Filament\Laravel\Schema\Text;
+
+Section::make('Welcome')
+    ->description('Everything you need to run the site.')
+    ->schema([
+        Text::make('Choose a page from the navigation to get started.'),
+    ]);
+```
+
+Sections accept `heading()` and nullable `description()` settings; an empty description is sent as `null`. Text accepts `content()`. Content is plain text and is escaped by React, not rendered as HTML.
+
+## Resolving settings from the request
+
+Content, headings, descriptions, visibility and child schemas may use callbacks. Request only the arguments you need, in any order. Filament injects the current `Context`, native Laravel `Request` and component by type or by the names `$context`, `$request` and `$component`. Other class dependencies resolve through Laravel's container:
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Schema\Text;
+
+Text::make(static fn (Context $context): string => $context->request->user()->name);
+```
+
+You may use `fn (Request $request) => ...` instead when you only need the request. Named injections take precedence over type resolution; use another parameter name if it is an application service rather than a Filament utility. Unresolved parameters use their declared defaults, or fail with a resolution exception when required. Use single class types for type injection; union and intersection types do not select contextual objects or container services.
+
+Protect this example's panel with authentication middleware. Callbacks run when the page renders, not when the panel registers, and their resolved values are not cached between requests. Inside a form, callbacks also read its [current state](../04-forms/01-overview.md#field-callbacks). Browser expressions are not implemented yet.
+
+## Addressing components
+
+Use `key()` to give a component an identity. Keys nest, but components without a key add nothing to their children's keys:
+
+```php
+use Filament\Laravel\Schema\Section;
+use Filament\Laravel\Schema\Text;
+
+Section::make('Settings')
+    ->key('settings')
+    ->schema([
+        Text::make('Site configuration')->key('summary'),
+    ]);
+```
+
+The text's absolute key is `settings.summary`. Duplicate absolute keys are rejected. Keys identify components; they do not select application records or establish relationships.
+
+## Hiding components
+
+Use `hidden(true)` or `visible(false)` to hide a component, or pass a callback to either method. A hidden component keeps its place in the schema but sends no props or children. Its content and child-schema callbacks are not evaluated.
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Schema\Section;
+
+Section::make('Administration')
+    ->visible(static fn (Context $context): bool => $context->request->user()->can('access-admin'));
+```
+
+Your application must still authorize any data it loads. A visibility setting is not a general authorization policy.
+
+## Resolving child schemas
+
+The same `schema()` method accepts an array or a callback that builds a component's children from the current request. The last call replaces the previous configuration, including when you switch between arrays and callbacks:
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Schema\Section;
+use Filament\Laravel\Schema\Text;
+
+Section::make('Account')
+    ->schema(static fn (Context $context): array => [
+        Text::make($context->request->user()->name),
+    ]);
+```
+
+Duplicate keys in a dynamic schema fail the request. Page and form schemas stay fixed; put request-dependent children in sections or custom components. Callbacks should only read data; use form [hooks](../04-forms/05-live-updates.md) to change state and a [submit handler](../04-forms/01-overview.md#submitting-a-form) for side effects.
+
+## Building custom components
+
+Extend `Component`, return the frontend type from `getType()`, and return its props from `getProps()`. Filament owns the key, visibility and child schema for built-in and custom components alike:
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Schema\Component;
+
+class StatusCard extends Component
+{
+    public function getType(): string
+    {
+        return 'status-card';
+    }
+
+    public function getProps(Context $context): array
+    {
+        return ['status' => 'Ready'];
+    }
+}
+```
+
+Resolve your component through Laravel's container, for example `app(StatusCard::class)->key('status')`, then add it to a schema. Register its React renderer through the [shared frontend component registry](../../../ui/docs/02-pages-and-schemas.md).
+
+### Adding server methods
+
+Register named methods with `methods()`. Reading methods get an isolated state copy and return only a result. A writing method runs pending field hooks first, sends its state changes back and renders the form again:
+
+```php
+use Filament\Laravel\Context;
+use Filament\Laravel\Method;
+
+app(StatusCard::class)
+    ->key('status')
+    ->methods([
+        'preview' => Method::make(static fn (Context $context, array $arguments): string => $context->getString('name')),
+        'reset' => Method::write(static function (Context $context, array $arguments): void {
+            $context->set('name', 'Untitled');
+        }),
+    ]);
+```
+
+The shared frontend calls these methods through the page's POST methods URL. Hidden components' methods return `404`; disabled components' writing methods return `403`, while reading methods remain available. Methods outside forms have no form state, and writes there do not update other components. Validate arguments with Laravel validation and authorize every action using the request, not browser state. Only registered names are callable; PHP getters and other public methods are not exposed automatically.

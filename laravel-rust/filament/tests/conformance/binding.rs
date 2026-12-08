@@ -88,14 +88,14 @@ pub(super) fn page() -> Page {
                 .into(),
             Section::new("Child")
                 .binding(dependent)
-                .schema_using(|context: Context| async move { Ok(vec![Text::new(description(&context)?)]) })
+                .schema(|context: Context| async move { Ok(vec![Text::new(description(&context)?).into()]) })
                 .into(),
             Repeater::new("members")
                 .schema([TextInput::new("name").default(|context: Context| async move { description(&context) })])
                 .into(),
             Form::new("independent").schema([snapshot()]).into(),
         ])
-        .submit(|context: Context, input: Value| async move {
+        .submit_using(|context: Context, input: Value| async move {
             let post = context.record::<BindingPost>()?.expect("post");
             let headline = input["headline"].as_str().expect("headline").to_owned();
             context.rebind(BindingPost {
@@ -117,7 +117,7 @@ pub(super) fn page() -> Page {
                 .map(|post| json!({ "headline": post.title })))
         })
         .schema([Component::from(TextInput::new("headline")), snapshot().into()])
-        .submit(|context: Context, input: Value| async move {
+        .submit_using(|context: Context, input: Value| async move {
             context.rebind(BindingPost {
                 id: "created".to_owned(),
                 title: input["headline"].as_str().expect("headline").to_owned(),
@@ -243,7 +243,7 @@ fn roles() -> Form {
     Form::new("roles").schema([
         Component::from(TextInput::new("headline")),
         Section::new("Dynamic")
-            .schema_using(move |context: Context| {
+            .schema(move |context: Context| {
                 let shared = shared.clone();
                 async move {
                     Ok(vec![
@@ -252,7 +252,8 @@ fn roles() -> Form {
                             .schema([Section::new("Scope")
                                 .key("scope")
                                 .binding(shared)
-                                .schema([Component::from(probe()), snapshot().into()])]),
+                                .schema([Component::from(probe()), snapshot().into()])])
+                            .into(),
                     ])
                 }
             })

@@ -113,7 +113,7 @@ fn cities(country: Option<&str>) -> Vec<SelectOption> {
 pub fn page() -> Page {
     Page::new("settings").title("Settings").schema([Form::new("settings")
         .fill_using(|_| load())
-        .submit(|_, settings: Settings| save(settings))
+        .submit_using(|_, settings: Settings| save(settings))
         .schema([
             Section::new("General").schema([
                 Component::from(
@@ -239,7 +239,7 @@ pub fn page() -> Page {
                     .to_owned())
                 })
                 .key("billing")
-                .schema_using(|context| async move {
+                .schema(|context: Context| async move {
                     let mut fields = vec![Component::from(
                         Select::new("billing_type")
                             .label("Billing type")

@@ -76,7 +76,7 @@ func newApp(t testing.TB, rawInput bool, panels ...*filamentlaravel.Panel) *lara
 func newPage(t testing.TB, components ...filamentlaravel.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newClient(t, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components...)))
+	return newClient(t, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components)))
 }
 
 // newRawInputPage works like newPage, for an app without the middleware that
@@ -84,7 +84,7 @@ func newPage(t testing.TB, components ...filamentlaravel.Component) *laraveltest
 func newRawInputPage(t testing.TB, components ...filamentlaravel.Component) *laraveltest.Client {
 	t.Helper()
 
-	return newApp(t, true, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components...)))
+	return newApp(t, true, filamentlaravel.NewPanel("admin").Pages(filamentlaravel.NewPage("edit").Schema(components)))
 }
 
 const (
@@ -185,7 +185,7 @@ func call(component, method string, arguments, state map[string]any) map[string]
 // recordingForm returns the form "form", which keeps each valid submission's
 // values in submitted, as ctx.State holds them, without decoding them.
 func recordingForm(submitted *filamentlaravel.FormState) *filamentlaravel.Form {
-	return filamentlaravel.NewForm("form").Submit(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
+	return filamentlaravel.NewForm("form").SubmitUsing(func(ctx *filamentlaravel.Context, _ filamentlaravel.FormState) error {
 		*submitted = ctx.State
 
 		return nil

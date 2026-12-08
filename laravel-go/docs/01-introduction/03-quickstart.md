@@ -81,22 +81,22 @@ import (
 func Settings() *filamentlaravel.Page {
 	return filamentlaravel.NewPage("settings").
 		Title("Settings").
-		Schema(
+		Schema([]filamentlaravel.Component{
 			filamentlaravel.NewForm("settings").
 				FillUsing(func(ctx *filamentlaravel.Context) (any, error) {
 					return settings.Load(ctx)
 				}).
-				Submit(func(ctx *filamentlaravel.Context, submitted settings.Settings) error {
+				SubmitUsing(func(ctx *filamentlaravel.Context, submitted settings.Settings) error {
 					return settings.Save(ctx, submitted)
 				}).
-				Schema(
+				Schema([]filamentlaravel.Component{
 					filamentlaravel.NewTextInput("site_name").
 						Required(true).
 						MaxLength(255),
 					filamentlaravel.NewTextInput("support_email").
 						Email(),
-				),
-		)
+				}),
+		})
 }
 ```
 
